@@ -1,95 +1,117 @@
 "use client";
 
-import { useState } from "react";
-import { supabase } from "../lib/supabase/client";
+import { useMemo, useState } from "react";
+import RiderHeader from "@/components/rider/RiderHeader";
+import RideModeTabs from "@/components/rider/RideModeTabs";
+import RideSearchForm from "@/components/rider/RideSearchForm";
+import FareEstimateCard from "@/components/rider/FareEstimateCard";
+import MatchingDrivers from "@/components/rider/MatchingDrivers";
+import BookingCard from "@/components/rider/BookingCard";
+import NotificationsPanel from "@/components/rider/NotificationsPanel";
+import { estimateTrip } from "@/lib/fare";
+import { getMatchedDrivers } from "@/lib/match";
+import { baseDrivers, initialNotifications } from "@/lib/riderData";
 
 export default function RiderPage() {
-  const [pickup, setPickup] = useState("");
-  const [destination, setDestination] = useState("");
-  const [distance, setDistance] = useState("");
-  const [price, setPrice] = useState<number | null>(null);
+  const [mode, setMode] = useState<"rideNow" | "schedule" | "flexible">("rideNow");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const [passengers, setPassengers] = useState(1);
+  const [rideType, setRideType] = useState<"shared" | "solo">("shared");
+  const [selectedDriverId, setSelectedDriverId] = useState<number | null>(null);
+  const [notifications, setNotifications] = useState(initialNotifications);
 
-  const calculatePrice = () => {
-    const km = Number(distance);
-
-    if (!km || km <= 0) {
-      alert("Enter a valid distance");
-      return;
-    }
-
-    const baseFare = 5;
-    const perKm = 2;
-    const total = baseFare + km * perKm;
-
-    setPrice(total);
-  };
-
-  const requestRide = async () => {
-    if (!pickup || !destination || !distance) {
-      alert("Please fill all fields");
-      return;
-    }
-
-    const finalPrice = price ?? 0;
-
-    const { error } = await supabase.from("rides").insert([
+  function handleSearch() {
+    setNotifications((prev) => [
       {
-        pickup,
-        destination,
-        price: finalPrice,
-        status: "pending",
+        id: Date.now(),
+        title: "Search complete",
+        message: `Ride search completed for ${from || "pickup"} → ${to || "destination"}.`,
+        type: "ride",
+        time: "now",
       },
+      ...prev,
     ]);
+  }
 
-    if (error) {
-  console.log("Supabase error:", error);
-  alert(error.message);
-}
-    else {
-      alert("Ride requested successfully!");
-      setPickup("");
-      setDestination("");
-      setDistance("");
-      setPrice(null);
-    }
-  };
+  const estimate = useMemo(() => {
+    return estimateTrip(from, to, passengers, rideType);
+  }, [from, to, passengers, rideType]);
+
+  const drivers = useMemo(() => {
+    return getMatchedDrivers(baseDrivers, from, to, passengers, rideType);
+  }, [from, to, passengers, rideType]);
+
+  const selectedDriver =
+    drivers.find((driver) => driver.id === selectedDriverId) || null;
+
+  function handleChat(driverName: string) {
+    setNotifications((prev) => [
+      {
+        id: Date.now(),
+        title: "Chat opened",
+        message: `You opened chat with ${driverName}.`,
+        type: "ride",
+        time: "now",
+      },
+      ...prev,
+    ]);
+  }
+
+  function handleConfirm() {
+    if (!selectedDriver) return;
+
+    setNotifications((prev) => [
+      {
+        id: Date.now(),
+        title: "Ride confirmed",
+        message: `Your ride with ${selectedDriver.name} has been confirmed.`,
+        type: "ride",
+        time: "now",
+      },
+      ...prev,
+    ]);
+  }
 
   return (
-    <div style={{ padding: "40px" }}>
-      <h1>Book a Ride</h1>
+    <div>
+      <RiderHeader />
 
-      <input
-        placeholder="Pickup Location"
-        value={pickup}
-        onChange={(e) => setPickup(e.target.value)}
-      />
-      <br />
-      <br />
+      <div className="p-10">
+        <RideModeTabs mode={mode} setMode={setMode} />
 
-      <input
-        placeholder="Destination"
-        value={destination}
-        onChange={(e) => setDestination(e.target.value)}
-      />
-      <br />
-      <br />
+        <div className="mt-6 grid gap-6 lg:grid-cols-2">
+          <RideSearchForm
+            mode={mode}
+            from={from}
+            to={to}
+            passengers={passengers}
+            rideType={rideType}
+            setFrom={setFrom}
+            setTo={setTo}
+            setPassengers={setPassengers}
+            setRideType={setRideType}
+            onSearch={handleSearch}
+          />
 
-      <input
-        placeholder="Distance in km"
-        value={distance}
-        onChange={(e) => setDistance(e.target.value)}
-      />
-      <br />
-      <br />
+          <FareEstimateCard estimate={estimate} rideType={rideType} />
+        </div>
 
-      <button onClick={calculatePrice}>Calculate Price</button>
+        <div className="mt-6 grid gap-6 lg:grid-cols-2">
+          <MatchingDrivers
+            drivers={drivers}
+            selectedDriverId={selectedDriverId}
+            onSelect={setSelectedDriverId}
+            onChat={handleChat}
+          />
 
-      <br />
-      <br />
+          <BookingCard driver={selectedDriver} onConfirm={handleConfirm} />
+        </div>
 
-      {price !== null && <p>Estimated Price: ${price}</p>}
-
-      <button onClick={requestRide}>Request Ride</button>
+        <div className="mt-6">
+          <NotificationsPanel notifications={notifications} />
+        </div>
+      </div>
     </div>
   );
 }
